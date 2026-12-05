@@ -140,3 +140,30 @@ def test_scan_full_and_json(tiny_repo: Path) -> None:
     result = run("scan", "--root", str(tiny_repo), "--full", "--json")
     assert result.exit_code == 0
     assert json.loads(result.output)["stats"]["symbols"] == 11
+
+
+def test_init_accepts_multiple_explicit_agents(tiny_repo: Path) -> None:
+    result = run(
+        "init",
+        "--root",
+        str(tiny_repo),
+        "--agent",
+        "claude-code,codex,antigravity,claude-code",
+        "--yes",
+        "--no-scan",
+        "--no-git-hooks",
+    )
+    assert result.exit_code == 0, result.output
+    assert (tiny_repo / ".claude/settings.json").exists()
+    assert (tiny_repo / ".codex/hooks.json").exists()
+    assert "prism-managed" in (tiny_repo / "AGENTS.md").read_text()
+    settings = json.loads((tiny_repo / ".claude/settings.json").read_text())
+    assert len(settings["hooks"]["SessionStart"]) == 1
+
+
+def test_init_rejects_invalid_agent_lists_before_writing(tiny_repo: Path) -> None:
+    before = snapshot(tiny_repo)
+    for agents in ("claude-code,typo", "auto,codex", "none,codex", "codex,", ""):
+        result = run("init", "--root", str(tiny_repo), "--agent", agents, "--yes")
+        assert result.exit_code != 0, result.output
+        assert snapshot(tiny_repo) == before

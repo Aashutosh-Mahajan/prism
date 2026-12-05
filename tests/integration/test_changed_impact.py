@@ -82,3 +82,42 @@ def test_staged_and_unstaged_impact_is_read_only(small_repo: Path) -> None:
 def test_diff_deletions_insertions_and_renamed_paths() -> None:
     patch = "--- a/old.py\n+++ b/new.py\n@@ -10,0 +11,2 @@\n--- a/gone.py\n+++ /dev/null\n@@ -3,4 +0,0 @@\n"
     assert diff_ranges(patch) == {"old.py": [(10, 10)], "new.py": [(11, 12)], "gone.py": [(3, 6)]}
+
+
+def test_saved_base_includes_committed_changes_and_preserves_default(small_repo: Path) -> None:
+    git(small_repo, "init", "-q")
+    git(small_repo, "add", ".")
+    git(small_repo, "commit", "--no-gpg-sign", "-qm", "baseline")
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=small_repo, text=True).strip()
+    apply_init(plan_init(small_repo))
+    scan(small_repo)
+    money = small_repo / "src/shop/money.py"
+    money.write_text(money.read_text().replace("return Money(0)", "return Money(1)"))
+    git(small_repo, "add", str(money))
+    git(small_repo, "commit", "--no-gpg-sign", "-qm", "committed edit")
+    manifest = small_repo / ".aicontext/manifest.json"
+    before = manifest.read_bytes()
+    store = IndexStore.open(small_repo)
+    try:
+        assert changed_impact(store)["symbols_total"] == 0
+        result = changed_impact(store, base_commit=base)
+        assert result["base_commit"] == base
+        assert "shop.money.zero" in {row["symbol"] for row in result["changed"]}
+        assert "untracked" in result["limitations"]
+    finally:
+        store.close()
+    assert manifest.read_bytes() == before
+    cli = CliRunner().invoke(
+        app, ["impact", "--changed", "--base", base, "--json", "--root", str(small_repo)]
+    )
+    assert cli.exit_code == 0, cli.output
+    assert json.loads(cli.output)["base_commit"] == base
+    bad = CliRunner().invoke(
+        app, ["impact", "--changed", "--base", "--all", "--root", str(small_repo)]
+    )
+    assert bad.exit_code != 0
+    assert "base commit is unavailable" in bad.output
+    invalid = CliRunner().invoke(
+        app, ["impact", "anything", "--base", base, "--root", str(small_repo)]
+    )
+    assert invalid.exit_code != 0 and "--base requires --changed" in invalid.output

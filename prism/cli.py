@@ -191,7 +191,7 @@ def init(
         str,
         typer.Option(
             "--agent",
-            help="claude-code | cursor | codex | gemini | antigravity | generic | auto | none",
+            help="Comma-separated agents: claude-code,codex,antigravity (or auto / none).",
         ),
     ] = "auto",
     hooks: Annotated[
@@ -244,12 +244,17 @@ def init(
     from prism.lifecycle import apply_init, plan_init, scan
 
     repo = _root(root)
-    if agent == "none":
+    requested = list(dict.fromkeys(name.strip() for name in agent.split(",")))
+    if not all(requested) or (len(requested) > 1 and {"auto", "none"} & set(requested)):
+        raise UserError("give agent names separated by commas, or auto / none alone")
+    if requested == ["none"]:
         agents: list[str] = []
-    elif agent == "auto":
+    elif requested == ["auto"]:
         agents = detect_agents(repo)
     else:
-        agents = [agent]
+        agents = requested
+        for name in agents:
+            get_integration(name)  # validate the complete list before any changes
 
     def ask(question: str, current: bool | None, relevant: bool) -> bool:
         if not relevant:
@@ -653,6 +658,10 @@ def impact_cmd(
         bool, typer.Option("--changed", help="Map staged and unstaged changes (read-only).")
     ] = False,
     budget: Annotated[int, typer.Option("--budget", min=128, max=32000)] = 1200,
+    base: Annotated[
+        str | None,
+        typer.Option("--base", help="With --changed, compare against this saved commit."),
+    ] = None,
 ) -> None:
     """Blast radius: what could break if the target changes, and which tests to run."""
     from prism.navigator import api as nav
@@ -667,11 +676,13 @@ def impact_cmd(
         # No freshness refresh: this review operation never updates the index.
         store = IndexStore.open(_root(root))
         try:
-            result = changed_impact(store, budget)
+            result = changed_impact(store, budget, base_commit=base)
         finally:
             store.close()
         _output(result, as_json, render_changed_impact)
         return
+    if base is not None:
+        raise UserError("--base requires --changed")
     if target is None:
         raise UserError("give a target or --changed")
     _output(nav.op_impact(_store(root), target, depth), as_json, render.render_impact)

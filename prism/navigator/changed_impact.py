@@ -49,11 +49,29 @@ def _diff_path(value: str, prefix: str) -> str | None:
     return value[len(prefix) :] if value.startswith(prefix) else None
 
 
-def changed_impact(store: IndexStore, budget: int = 1200) -> dict[str, Any]:
+def changed_impact(
+    store: IndexStore, budget: int = 1200, *, base_commit: str | None = None
+) -> dict[str, Any]:
     if not 128 <= budget <= 32000:
         raise UserError("impact budget must be 128–32000")
     ranges: dict[str, list[tuple[int, int]]] = {}
     stages: list[list[str]] = [[], ["--cached"]]
+    resolved_base = None
+    if base_commit is not None:
+        if not base_commit.strip() or len(base_commit) > 256:
+            raise UserError("base must name a local Git commit")
+        resolved = subprocess.run(
+            ["git", "rev-parse", "--verify", "--end-of-options", f"{base_commit}^{{commit}}"],
+            cwd=store.root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if resolved.returncode:
+            raise UserError("base commit is unavailable in this repository")
+        resolved_base = resolved.stdout.strip()
+        # Include committed changes plus both the staged and final working tree.
+        stages = [[resolved_base], ["--cached", resolved_base]]
     for extra in stages:
         run = subprocess.run(
             [
@@ -120,6 +138,14 @@ def changed_impact(store: IndexStore, budget: int = 1200) -> dict[str, Any]:
         "coordinates": "old/new conservative; indexed symbol ranges",
         "budget": budget,
     }
+    if resolved_base is not None:
+        result["base_commit"] = resolved_base
+        result["limitations"] = (
+            "Tracked files only; untracked files are not included. "
+            "Callers/tests are suggestions from the existing index, not a fresh scan."
+        )
+        if _size(result) > budget:
+            raise UserError("impact budget is too small for the saved-base metadata")
     for row in rows:
         result["changed"].append(row)
         result["symbols_omitted"] -= 1
@@ -150,6 +176,9 @@ def render_changed_impact(result: dict[str, Any]) -> str:
     if result["unmapped_files"]:
         lines.append("Unmapped: " + ", ".join(result["unmapped_files"]))
     lines.append(result["coordinates"])
+    if "base_commit" in result:
+        lines.append("Compared against commit: " + result["base_commit"])
+        lines.append(result["limitations"])
     return "\n".join(lines)
 
 

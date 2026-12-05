@@ -187,3 +187,15 @@ and report security issues as described in [SECURITY.md](SECURITY.md).
 ## License
 
 [MIT](LICENSE) © AlgoSmiths.
+
+### Saved-commit change impact
+
+`prism init --agent claude-code,codex,antigravity --yes --scan` explicitly
+installs integrations even when the checkout has no agent config directories.
+`auto` and `none` remain standalone choices; invalid lists fail before writes.
+
+`prism impact --changed --base COMMIT --json` compares the staged and working
+trees against a local saved commit, including intervening committed changes.
+Omitting `--base` retains the staged/unstaged-only behavior. This uses the existing
+index without scanning or fetching: callers and tests are suggestions, unmapped
+changes are reported where possible, and untracked files are not included.
