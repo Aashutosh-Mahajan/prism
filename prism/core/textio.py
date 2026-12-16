@@ -28,6 +28,10 @@ def decode_source(raw: bytes) -> str:
                 return raw.decode(match.group(1).decode("ascii"))
             except (LookupError, UnicodeDecodeError):
                 break
+        # A second-line coding cookie is valid only after a blank or comment line.
+        first = line.lstrip(b" \t\f")
+        if first and not first.startswith((b"#", b"\r")):
+            break
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:

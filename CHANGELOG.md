@@ -118,6 +118,8 @@ All notable changes to PRISM are documented here. The format follows
 - Compact JSON is what the packet budget is measured against (indentation no longer shrinks the
   text form); `--json` output of `prism task` is compact.
 - The directory tree was walked twice per query; stemming and tokenizing are cached.
+- A second-line encoding comment after Python code or a module docstring no longer changes
+  how PRISM decodes UTF-8 source text.
 
 ### Added (earlier)
 - Graph viewer: an Obsidian-style network arrangement (live d3-force simulation with centre,
