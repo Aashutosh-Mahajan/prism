@@ -77,10 +77,15 @@ def env_reads(nodes: list[ast.stmt] | ast.AST) -> list[EnvRead]:
                     and isinstance(first.value, str)
                 ):
                     reads.add(EnvRead(first.value, sub.lineno))
-            elif isinstance(sub, ast.Subscript) and _dotted(sub.value) in _ENV_MAPPINGS:
-                key = sub.slice
-                if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                    reads.add(EnvRead(key.value, sub.lineno))
+            elif isinstance(sub, (ast.Subscript, ast.AugAssign)):
+                # A += target reads its previous value even though its context is Store.
+                if isinstance(sub, ast.Subscript) and not isinstance(sub.ctx, ast.Load):
+                    continue
+                access = sub.target if isinstance(sub, ast.AugAssign) else sub
+                if isinstance(access, ast.Subscript) and _dotted(access.value) in _ENV_MAPPINGS:
+                    key = access.slice
+                    if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                        reads.add(EnvRead(key.value, access.lineno))
     return sorted(reads, key=lambda r: (r.line, r.key))
 
 
