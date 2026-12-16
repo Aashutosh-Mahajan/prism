@@ -89,6 +89,8 @@ All notable changes to PRISM are documented here. The format follows
   name overrides, hook-delivery records for every runner.
 
 ### Fixed
+- Python config indexing skips writes and deletions of environment variables while retaining
+  reads from augmented assignments such as `os.environ["PATH"] += suffix`.
 - The import-line pattern used to rank code held literal backspace characters where `\b`
   word boundaries belonged, so it never matched and import lines were never demoted.
 - The graph viewer no longer answers `index_stale` while an update replaces the index under a
